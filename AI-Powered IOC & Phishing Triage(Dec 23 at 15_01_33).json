@@ -1,0 +1,315 @@
+{
+  "id": "tC7wbsXcrgPnjZmI",
+  "name": "AI-Powered IOC & Phishing Triage",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "SOC Suspicious Alert Triage",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Sender Email"
+            },
+            {
+              "fieldLabel": "Suspicious IP "
+            },
+            {
+              "fieldLabel": "Email Subject or Snippet",
+              "fieldType": "textarea"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "56eb24e3-d4d3-4f18-a3c6-36519fadce00",
+      "name": "On form submission",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.8,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "f76e0ee3-c9fb-450f-be51-ad4033f20838"
+    },
+    {
+      "parameters": {
+        "url": "https://api.abuseipdb.com/api/v2/check",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "ipAddress",
+              "value": "={{ $json['Suspicious IP '] }}"
+            },
+            {
+              "name": "maxAgeInDays",
+              "value": "90"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "dc6ad295-2e96-4516-907b-15123dfa4d08",
+      "name": "HTTP Request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.6,
+      "position": [
+        224,
+        0
+      ],
+      "credentials": {
+        "httpTemplatedCustomAuth": {
+          "id": "sOIbny4a4fpIaACb",
+          "name": "AbuseIPDB API Key (Ejiro U)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a Tier-1 SOC Analyst. Analyze the incoming email alert and threat intelligence data below. Base your assessment strictly on the provided evidence.\n\nSender Email: {{ $('On form submission').item.json['Sender Email'] }}\nEmail Content: {{ $('On form submission').item.json['Email Subject or Snippet'] }}\nSuspicious IP: {{ $json.data.ipAddress }}\nAbuseIPDB Confidence Score: {{ $json.data.abuseConfidenceScore }}%\nTotal Abuse Reports: {{ $json.data.totalReports }}\nISP / Country: {{ $json.data.isp }} ({{ $json.data.countryCode }})\n",
+        "hasOutputParser": true,
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        448,
+        0
+      ],
+      "id": "f9ede9ec-9033-4e4b-9a43-c0de21efb134",
+      "name": "Basic LLM Chain"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        352,
+        208
+      ],
+      "id": "be881354-a798-4a1c-a764-e46d01fe1299",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "ulG7Bdyce4ogcdNv",
+          "name": "Google Gemini account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"verdict\": \"Malicious\",\n  \"severity\": \"High\",\n  \"confidence_score\": 95,\n  \"summary\": \"Short 2-sentence explanation of why this is suspicious.\",\n  \"recommended_action\": \"Block IP at firewall and quarantine email.\"\n}\n"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        640,
+        208
+      ],
+      "id": "806a8c2f-0aab-48c6-978e-3f9e6f5ed068",
+      "name": "Structured Output Parser"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "9cb56760-f5f1-4569-8c28-6235ffd60c4f",
+              "leftValue": "={{ $json.output.severity }}",
+              "rightValue": "High",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            },
+            {
+              "id": "10f6f161-d89d-4345-9de2-fb394ecfad36",
+              "leftValue": "=({{ $json.output.severity }} ",
+              "rightValue": "Critical",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        800,
+        0
+      ],
+      "id": "c19337a8-f046-45d3-ada3-5de2e3d6ebc9",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "chatId": "5591411462",
+        "text": "=🚨 SOC AI TRIAGE ALERT ({{ $json.output.severity }})\n\nVerdict: {{ $json.output.verdict }} ({{ $json.output.confidence_score }} confidence)\nSummary: {{ $json.output.summary }}\nRecommended Action: {{ $json.output.recommended_action }}\n",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.3,
+      "position": [
+        1024,
+        -96
+      ],
+      "id": "8ae305d0-93bc-48a4-96f5-61cccd3270c1",
+      "name": "Send a text message",
+      "webhookId": "75ba380e-b60f-4ee7-adce-1993ffc22593",
+      "credentials": {
+        "telegramApi": {
+          "id": "9SEwCAzyQftb05yu",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1wYfiM_VoKw5fVNhtX0MglookCglkz-COzMlJp11VUoA",
+          "mode": "list",
+          "cachedResultName": "Database demo n8n",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1wYfiM_VoKw5fVNhtX0MglookCglkz-COzMlJp11VUoA/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 637814511,
+          "mode": "list",
+          "cachedResultName": "Sheet2",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1wYfiM_VoKw5fVNhtX0MglookCglkz-COzMlJp11VUoA/edit#gid=637814511"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1024,
+        96
+      ],
+      "id": "6ad845ab-cbe2-4edc-a48e-dddaaa553332",
+      "name": "Get row(s) in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "ZV6DM5YQXr2bScA9",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "On form submission": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get row(s) in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "engineType": "v1"
+  },
+  "tags": [],
+  "versionId": "37e28083-afc0-488d-a547-f523d5ae477e",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a19456ae2edc1cc683a800f2dc6d9c6e2bb631a93e6b096f279bd57874ca8160"
+  },
+  "nodeGroups": []
+}
